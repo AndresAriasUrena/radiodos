@@ -42,7 +42,13 @@ const Hero = () => {
     const load = async () => {
       try {
         setLoading(true);
-        const shows = await RSSService.getAllPodcasts();
+        const allShows = await RSSService.getAllPodcasts();
+        // Orden aleatorio en cada visita (Fisher-Yates) para que no aparezcan siempre los mismos podcasts
+        const shows = [...allShows];
+        for (let i = shows.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shows[i], shows[j]] = [shows[j], shows[i]];
+        }
         setPodcasts(shows);
         if (shows.length > 0) {
           setSelected(shows[0]);
