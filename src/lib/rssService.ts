@@ -40,7 +40,7 @@ const PODCAST_METADATA: PodcastMetadata[] = [
 		rssUrl: '',
 		title: 'Morning Sounds with Sammy',
 		description: 'Sammy regresa nuevamente al equipo de Radio Dos con un nuevo programa para que te acompañe con buena energía en las mañanas. Sammy te llevará a una emocionante aventura musical explorando sonidos desde la década de 1960 hasta hoy. Sus géneros musicales favoritos son: rock, pop, new wave, post-punk, soul y funk.',
-		imageUrl: '/assets/programas/programasR2.avif',
+		imageUrl: '/assets/programas/MorningSounds.avif',
 		author: 'SAMANTHA BLACK',
 		schedule: 'Lunes a Viernes | 6 AM - 8 AM'
 	},
