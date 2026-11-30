@@ -80,6 +80,7 @@ const nextConfig = {
 
   experimental: {
     optimizePackageImports: ['lucide-react'],
+    agentUpgrade: 'security',
   },
 
 };
