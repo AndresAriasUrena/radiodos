@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { IoPlay, IoRadio, IoMenu, IoClose } from "react-icons/io5";
 import { MdVerified } from "react-icons/md";
@@ -16,9 +16,13 @@ const Hero = () => {
   const [showPodcastsSidebar, setShowPodcastsSidebar] = useState(false);
   const [showEpisodesSidebar, setShowEpisodesSidebar] = useState(false);
   const [episodePage, setEpisodePage] = useState(1);
+  // Rotación automática activa hasta que el usuario elige un podcast
+  const [autoRotate, setAutoRotate] = useState(true);
+  const podcastsListRef = useRef(null);
   const { playEpisode, playRadio, playerState } = usePlayer?.() || { playEpisode: () => { }, playRadio: () => { }, playerState: {} };
 
   const EPISODES_PER_PAGE = 10;
+  const AUTO_ROTATE_MS = 5000;
 
   const cleanHtml = (htmlString) => {
     if (typeof window !== "undefined") {
@@ -63,24 +67,67 @@ const Hero = () => {
   }, []);
 
   useEffect(() => {
+    // Evita que la respuesta de un podcast anterior pise la del actual cuando se cambia rápido
+    let cancelled = false;
+    // El skeleton solo aparece si la carga tarda; si los episodios ya están en caché
+    // (lo normal durante la rotación) se cambian directo, sin parpadeo.
+    const loadingTimer = setTimeout(() => {
+      if (!cancelled) setEpisodesLoading(true);
+    }, 300);
     const loadEpisodes = async () => {
       if (!selected) {
         setEpisodes([]);
         return;
       }
       try {
-        setEpisodesLoading(true);
         const eps = await RSSService.getPodcastEpisodes(selected.rssUrl);
+        if (cancelled) return;
         setEpisodes(eps);
         setEpisodePage(1); // Reiniciar paginación cuando cambia el podcast
       } catch (e) {
-        setEpisodes([]);
+        if (!cancelled) setEpisodes([]);
       } finally {
-        setEpisodesLoading(false);
+        clearTimeout(loadingTimer);
+        if (!cancelled) setEpisodesLoading(false);
       }
     };
     loadEpisodes();
+    return () => {
+      cancelled = true;
+      clearTimeout(loadingTimer);
+    };
   }, [selected]);
+
+  // Al cargar, el podcast de la portada cambia solo cada 5 segundos.
+  // Se detiene para siempre en cuanto el usuario hace clic en cualquier parte del hero.
+  useEffect(() => {
+    if (!autoRotate || podcasts.length < 2) return;
+    const interval = setInterval(() => {
+      setSelected((current) => {
+        const index = podcasts.findIndex((p) => p.id === current?.id);
+        return podcasts[(index + 1) % podcasts.length];
+      });
+    }, AUTO_ROTATE_MS);
+    return () => clearInterval(interval);
+  }, [autoRotate, podcasts]);
+
+  // Mantener visible en la lista lateral (desktop) el podcast activo, sin mover el scroll de la página
+  useEffect(() => {
+    const container = podcastsListRef.current;
+    if (!container || !selected) return;
+    const activeItem = container.querySelector(`[data-podcast-id="${selected.id}"]`);
+    if (!activeItem) return;
+    const itemTop = activeItem.offsetTop; // el contenedor es `relative`, así que offsetTop es relativo a él
+    const itemBottom = itemTop + activeItem.offsetHeight;
+    if (itemTop < container.scrollTop || itemBottom > container.scrollTop + container.clientHeight) {
+      container.scrollTo({ top: itemTop, behavior: "smooth" });
+    }
+  }, [selected]);
+
+  const handleSelectPodcast = (podcast) => {
+    setAutoRotate(false);
+    setSelected(podcast);
+  };
 
   // Función para obtener episodios paginados
   const getPaginatedEpisodes = () => {
@@ -99,6 +146,7 @@ const Hero = () => {
   };
 
   const handlePlayEpisode = (episode, index) => {
+    setAutoRotate(false);
     try {
       playEpisode?.(episode, selected, episodes, index);
     } catch { }
@@ -198,7 +246,11 @@ const Hero = () => {
   if (!selected) return null;
 
   return (
-    <section className="h-[82vh] py-4 pb-10 bg-[#000000] relative">
+    <section
+      className="h-[82vh] py-4 pb-10 bg-[#000000] relative"
+      // Cualquier clic dentro del hero (portada, listas, botones) detiene la rotación automática
+      onClickCapture={() => setAutoRotate(false)}
+    >
       {/* Mobile controls */}
       <div className="lg:hidden flex justify-between items-center px-4 pb-4">
         <button
@@ -223,13 +275,14 @@ const Hero = () => {
         {/* Sidebar izquierda: Podcasts - Desktop */}
         <aside className="hidden lg:block w-[20%] h-[82vh] order-1 relative">
           <div className="h-full flex flex-col">
-            <div className="flex-1 overflow-y-auto scrollbar-hide">
+            <div ref={podcastsListRef} className="relative flex-1 overflow-y-auto scrollbar-hide">
               {podcasts.map((p) => {
                 const isActive = selected?.id === p.id;
                 return (
                   <button
                     key={p.id}
-                    onClick={() => setSelected(p)}
+                    data-podcast-id={p.id}
+                    onClick={() => handleSelectPodcast(p)}
                     className={`w-full flex items-center gap-3 p-3 lg:h-[20.5vh] min-h-[120px] transition-all border-[1px] border-[#141414] ${isActive ? "border-l-[4px] border-l-[#D51F2F] bg-[#050505]" : "hover:bg-[#050505]"
                       }`}
                   >
@@ -291,7 +344,7 @@ const Hero = () => {
                   <button
                     key={p.id}
                     onClick={() => {
-                      setSelected(p);
+                      handleSelectPodcast(p);
                       setShowPodcastsSidebar(false);
                     }}
                     className={`w-full flex items-center gap-3 p-3 min-h-[100px] transition-all border-b border-[#141414] ${
@@ -325,18 +378,39 @@ const Hero = () => {
         {/* Centro: Detalle del podcast */}
         <main className="w-full lg:w-[65%] h-[82vh] order-2">
           <div className="relative h-full border-[2px] border-[#141414] border-b-red-900 overflow-hidden">
-            <Image
-              src={selected.imageUrl || "/placeholder-podcast.jpg"}
-              alt={cleanHtml(selected.title)}
-              fill
-              className="object-cover"
-              sizes="(max-width: 1024px) 100vw, 50vw"
-              priority
-            />
+            {/* Todas las portadas apiladas: la activa aparece con un fundido suave (crossfade) */}
+            {podcasts.map((p, i) => {
+              const isActive = selected?.id === p.id;
+              return (
+                <Image
+                  key={p.id}
+                  src={p.imageUrl || "/placeholder-podcast.jpg"}
+                  alt={isActive ? cleanHtml(p.title) : ""}
+                  aria-hidden={!isActive}
+                  fill
+                  className={`object-cover transition-[opacity,transform] duration-[1200ms] ease-in-out ${isActive ? "opacity-100 scale-100" : "opacity-0 scale-105"
+                    }`}
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  priority={i === 0}
+                  loading={i === 0 ? undefined : "eager"}
+                />
+              );
+            })}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/10" />
 
+            {/* Barra de progreso hasta el siguiente podcast (solo mientras rota solo) */}
+            {autoRotate && podcasts.length > 1 && (
+              <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/10 z-10">
+                <div
+                  key={selected.id}
+                  className="h-full bg-[#D51F2F] hero-progress"
+                  style={{ animationDuration: `${AUTO_ROTATE_MS}ms` }}
+                />
+              </div>
+            )}
+
             {/* Información del podcast en la parte superior */}
-            <div className="absolute inset-x-0 top-0 p-6 sm:p-10">
+            <div key={`top-${selected.id}`} className="absolute inset-x-0 top-0 p-6 sm:p-10 hero-fade-in">
               <div className="flex items-center justify-between">
                 <div className="items-center gap-4 hidden lg:flex">
                   <div className="relative w-20 h-20 flex-shrink-0 rounded-full overflow-hidden border-[3px] border-white/20">
@@ -373,7 +447,7 @@ const Hero = () => {
               </div>
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 p-6 sm:p-10">
+            <div key={`bottom-${selected.id}`} className="absolute inset-x-0 bottom-0 p-6 sm:p-10 hero-fade-in">
               <div className="flex items-center gap-2 text-sm sm:text-lg text-white/80 uppercase tracking-wide mb-3 font-bebas">
                 <span>{cleanHtml(selected.author || "Podcast")}</span>
                 <span className="opacity-50">|</span>
